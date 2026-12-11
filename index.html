@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SFD Orbit Lab</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="orbit.js"></script>
+  <script defer src="land.js"></script>
+  <script defer src="visual.js"></script>
+  <script defer src="analysis-tools.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">◉</span> SFD Orbit Lab</div>
+    <div class="frame"><span></span> EARTH-CENTERED INERTIAL</div>
+  </header>
+  <main>
+    <div class="intro">
+      <div><p class="kicker">SPACE FLIGHT DYNAMICS</p><h1>Orbit workbench</h1></div>
+      <p>Design an Earth orbit, inspect the equations, and explore how the trajectory changes over time.</p>
+    </div>
+    <div class="workspace">
+      <aside class="panel setup" aria-labelledby="setup-heading">
+        <div class="section-heading"><h2 id="setup-heading">Initial orbit</h2><button class="text" id="reset" type="button">Reset</button></div>
+        <form id="design">
+          <label>Input mode<select id="input-mode"><option value="apsides">Orbital elements</option><option value="eci">Position and velocity</option><option value="gibbs">Three positions (Gibbs)</option></select></label>
+          <div id="apsides">
+            <label>Orbit preset<select id="preset">
+              <option value="custom">Custom</option><option value="iss" selected>ISS-like low Earth orbit</option>
+              <option value="leo">Circular LEO</option><option value="sso">Sun-synchronous</option><option value="polar">Polar</option>
+              <option value="geo">Geostationary</option><option value="molniya">Molniya</option><option value="proba">Proba-3-like</option>
+            </select></label>
+            <div class="fields">
+              <label>Perigee <span>km</span><input id="hp" type="number" min="120" max="2000000" step="any" value="400"></label>
+              <label>Apogee <span>km</span><input id="ha" type="number" min="120" max="2000000" step="any" value="400"></label>
+              <label>Inclination <span>°</span><input id="inclination" type="number" min="0" max="180" step="any" value="51.6"></label>
+              <label>RAAN Ω <span>°</span><input id="node" type="number" step="any" value="20"></label>
+              <label>Arg. of perigee ω <span>°</span><input id="peri" type="number" step="any" value="0"></label>
+              <label>True anomaly ν <span>°</span><input id="anomaly" type="number" step="any" value="25"></label>
+            </div>
+          </div>
+          <div id="eci" hidden>
+            <label>Position x, y, z <span>km</span><input id="position" value="-6045, -3490, 2500"></label>
+            <label>Velocity vx, vy, vz <span>km/s</span><input id="velocity" value="-3.457, 6.618, 2.533"></label>
+          </div>
+          <div id="gibbs" hidden>
+            <p class="hint">Enter three time-ordered, coplanar ECI observations. The recovered state is at the middle observation.</p>
+            <label>First position <span>km</span><input id="r1" value="7000, 0, 0"></label>
+            <label>Middle position <span>km</span><input id="r2" value="6062.177826, 3500, 0"></label>
+            <label>Final position <span>km</span><input id="r3" value="3500, 6062.177826, 0"></label>
+          </div>
+          <label>Epoch <span>UTC</span><input id="epoch" type="datetime-local" step="any" value="2026-12-11T00:00"></label>
+          <button class="primary" type="submit">Update orbit <span aria-hidden="true">→</span></button>
+          <p class="error" id="design-error" role="alert" hidden></p>
+        </form>
+        <details class="mission-text">
+          <summary>Enter a mission description</summary>
+          <form id="mission-form">
+            <label>Mission description<textarea id="mission" rows="3" placeholder="300 km, 28.5° to a 700 km sun-synchronous orbit for 1 year"></textarea></label>
+            <button type="submit">Fill inputs</button>
+            <p id="mission-status" class="hint" aria-live="polite"></p>
+          </form>
+        </details>
+        <p class="setup-note">Distances use Earth's equatorial radius of 6,378.137 km. Epochs are in UTC.</p>
+      </aside>
+      <div class="main-column">
+        <section class="panel viewer" aria-labelledby="view-heading">
+          <div class="section-heading viewer-heading">
+            <div><p class="kicker">TRAJECTORY VIEW</p><h2 id="view-heading">Earth orbit</h2></div>
+            <div class="switch" id="view-modes" aria-label="Trajectory view">
+              <button type="button" data-view="3d" aria-pressed="true">3D</button><button type="button" data-view="2d" aria-pressed="false">2D</button>
+              <button type="button" data-view="ground" aria-pressed="false">Ground track</button>
+            </div>
+          </div>
+          <div class="scene">
+            <canvas id="orbit-canvas" aria-label="Orbital trajectory visualization" role="img"></canvas>
+            <div class="legend" id="legend"></div>
+            <div class="scene-note" id="scene-note">Drag to rotate · Scroll to zoom</div>
+          </div>
+          <div class="playback">
+            <button id="play" type="button" aria-label="Play trajectory">▶</button>
+            <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Elapsed time along trajectory">
+            <output id="elapsed"></output>
+          </div>
+        </section>
+        <section class="metric-grid" id="metrics" aria-label="Initial orbit metrics"></section>
+      </div>
+      <aside class="panel reference" aria-labelledby="ref-heading">
+        <p class="kicker">REFERENCE ORBIT</p>
+        <h2 id="ref-heading">Satellite match</h2>
+        <div id="reference"></div>
+        <label class="check"><input id="overlay" type="checkbox" checked> Show reference trajectory</label>
+        <details class="analysis-detail" id="reference-ranking">
+          <summary>Compare top three matches</summary>
+          <div id="reference-ranking-body"></div>
+        </details>
+      </aside>
+    </div>
+    <section class="panel calculations" aria-labelledby="calc-heading">
+      <div class="section-heading"><h2 id="calc-heading">Flight dynamics calculations</h2></div>
+      <div class="tabs" aria-label="Calculation modules">
+        <button type="button" data-tab="two-body" aria-pressed="true">Two-body &amp; determination</button>
+        <button type="button" data-tab="tof" aria-pressed="false">Time of flight</button>
+        <button type="button" data-tab="maneuvers" aria-pressed="false">Impulsive maneuvers</button>
+        <button type="button" data-tab="rocket" aria-pressed="false">Rocket performance</button>
+        <button type="button" data-tab="propagation" aria-pressed="false">Perturbations &amp; propagation</button>
+      </div>
+      <section id="two-body" class="tab-body"><div id="two-results"></div></section>
+      <section id="tof" class="tab-body" hidden>
+        <div class="modules">
+          <form id="anomaly-form"><h3>Between two anomalies</h3><p class="hint">Angles are measured from the orbit’s displayed anomaly origin.</p>
+            <div class="fields three"><label>Start ν <span>°</span><input id="nu-start" type="number" step="any" value="0" required></label>
+              <label>End ν <span>°</span><input id="nu-end" type="number" step="any" value="90" required></label>
+              <label>Extra revolutions<input id="revs" type="number" min="0" max="1000" value="0" required></label></div>
+            <button class="secondary" type="submit">Calculate time of flight</button><div id="anomaly-results" aria-live="polite"></div>
+          </form>
+          <form id="advance-form"><h3>State after elapsed time</h3><p class="hint">Advance the initial state with Kepler’s equation.</p>
+            <label>Elapsed time <span>s</span><input id="advance-seconds" type="number" min="0" max="63072000" step="any" value="1200" required></label>
+            <button class="secondary" type="submit">Calculate state</button><div id="advance-results" aria-live="polite"></div>
+          </form>
+        </div>
+      </section>
+      <section id="maneuvers" class="tab-body" hidden>
+        <form id="burn-form">
+          <label class="compact">Maneuver<select id="burn-mode">
+            <option value="hohmann">Hohmann + plane change</option><option value="bi">Bi-elliptic transfer</option>
+            <option value="plane">Plane change at a node</option><option value="rtn">Impulse on current orbit (RTN)</option>
+          </select></label>
+          <div id="transfer-fields" class="fields three">
+            <label>Initial circular altitude <span>km</span><input id="from-alt" type="number" min="120" step="any" value="400"></label>
+            <label>Target circular altitude <span>km</span><input id="to-alt" type="number" min="120" step="any" value="700"></label>
+            <label>Initial inclination <span>°</span><input id="from-inc" type="number" min="0" max="180" step="any" value="51.6"></label>
+            <label>Target inclination <span>°</span><input id="to-inc" type="number" min="0" max="180" step="any" value="51.6"></label>
+            <label id="intermediate-label" hidden>Intermediate apogee <span>km</span><input id="intermediate" type="number" min="120" step="any" value="70000"></label>
+          </div>
+          <div id="rtn-fields" class="fields three" hidden>
+            <label>Radial Δv <span>m/s</span><input id="dv-r" type="number" step="any" value="0"></label>
+            <label>Transverse Δv <span>m/s</span><input id="dv-t" type="number" step="any" value="100"></label>
+            <label>Normal Δv <span>m/s</span><input id="dv-n" type="number" step="any" value="0"></label>
+          </div>
+          <p class="hint" id="burn-note"></p>
+          <button class="secondary" type="submit">Calculate burns</button><button id="clear-burn" type="button" class="text">Clear overlay</button>
+        </form>
+        <div id="burn-results" aria-live="polite"></div>
+      </section>
+      <section id="rocket" class="tab-body" hidden>
+        <form id="rocket-form">
+          <div class="fields three">
+            <label>Wet mass <span>kg</span><input id="wet" type="number" min="0.01" step="any" value="500" required></label>
+            <label>Dry mass <span>kg</span><input id="dry" type="number" min="0.01" step="any" value="350" required></label>
+            <label>Specific impulse <span>s</span><input id="isp" type="number" min="0.01" step="any" value="320" required></label>
+            <label>Mass flow <span>kg/s</span><input id="flow" type="number" min="0.00001" step="any" value="0.1" required></label>
+            <label>Required Δv <span>m/s</span><input id="rocket-dv" type="number" min="0" step="any" value="500" required></label>
+          </div>
+          <p class="hint">Wet mass and specific impulse are shared with the maneuver calculator. Burn duration assumes constant mass flow.</p>
+          <button class="secondary" type="submit">Calculate performance</button>
+        </form><div id="rocket-results" aria-live="polite"></div>
+      </section>
+      <section id="propagation" class="tab-body" hidden>
+        <form id="prop-form">
+          <div class="fields three">
+            <label>Mission duration <span>days</span><input id="days" type="number" min="0.001" max="730" step="any" value="10" required></label>
+            <label>Spacecraft mass <span>kg</span><input id="mass" type="number" min="0.01" step="any" value="500" required></label>
+            <label>Effective area <span>m²</span><input id="area" type="number" min="0" step="any" value="3" required></label>
+            <label>Drag coefficient Cᴅ<input id="cd" type="number" min="0" step="any" value="2.2" required></label>
+            <label>Reflectivity coefficient Cʀ<input id="cr" type="number" min="0" max="2" step="any" value="1.5" required></label>
+          </div>
+          <div id="forces" class="checks">
+            <label class="check"><input type="checkbox" id="j2" checked> Earth J₂</label>
+            <label class="check"><input type="checkbox" id="drag" checked> Atmospheric drag</label>
+            <label class="check"><input type="checkbox" id="sun" checked> Sun gravity</label>
+            <label class="check"><input type="checkbox" id="moon" checked> Moon gravity</label>
+            <label class="check"><input type="checkbox" id="srp" checked> Solar radiation pressure</label>
+          </div>
+          <div class="actions"><button class="secondary" id="run-prop" type="submit">Run propagation</button>
+            <button id="cancel-prop" type="button" hidden>Cancel</button><button id="export" type="button" disabled>Export CSV</button></div>
+          <progress id="progress" max="1" value="0" hidden></progress>
+          <p id="prop-status" class="hint" role="status"></p>
+        </form>
+        <details id="force-details"><summary>Force equations and initial accelerations</summary><div id="force-results"></div></details>
+        <div id="history" hidden>
+          <div class="section-heading"><h3>Osculating element history</h3>
+            <label>Plot<select id="history-element">
+              <option value="alt">Altitude</option><option value="a">Semi-major axis</option><option value="e">Eccentricity</option>
+              <option value="i">Inclination</option><option value="O">RAAN</option><option value="w">Argument of perigee</option>
+              <option value="hp">Perigee altitude</option><option value="ha">Apogee altitude</option><option value="energy">Specific energy</option>
+            </select></label></div>
+          <canvas id="history-canvas" role="img" aria-label="Plot of orbital element variation with mission time"></canvas>
+          <div id="prop-results"></div>
+        </div>
+      </section>
+    </section>
+    <section class="panel analysis-panel" aria-labelledby="analysis-heading">
+      <h2 id="analysis-heading">Analysis and validation</h2>
+      <details class="analysis-detail" id="worked-detail">
+        <summary>Worked calculations and report</summary>
+        <div class="analysis-body">
+          <p class="hint">Substitutions use the current orbit and the latest successful calculation in each module.</p>
+          <div id="worked-results"></div>
+          <button class="secondary" id="print-report" type="button">Print one-page report</button>
+        </div>
+      </details>
+      <details class="analysis-detail" id="comparison-detail">
+        <summary>Two-body vs perturbed propagation</summary>
+        <div class="analysis-body">
+          <p class="hint" id="comparison-caption">Run propagation from the Perturbations &amp; propagation tab to compare models.</p>
+          <button id="comparison-go" type="button" class="text">Go to propagation controls</button>
+          <div id="comparison-body" hidden>
+            <label class="compact">Compare<select id="comparison-element">
+              <option value="O">RAAN</option><option value="a">Semi-major axis</option>
+              <option value="e">Eccentricity</option><option value="i">Inclination</option>
+              <option value="alt">Altitude</option><option value="hp">Perigee altitude</option>
+              <option value="ha">Apogee altitude</option><option value="energy">Specific energy</option>
+            </select></label>
+            <div class="chart-key"><span>Configured propagation</span><span>Two-body baseline</span></div>
+            <canvas id="comparison-canvas" role="img" aria-label="Comparison of the configured propagation and a two-body baseline"></canvas>
+            <div id="comparison-summary" aria-live="polite"></div>
+          </div>
+        </div>
+      </details>
+      <details class="analysis-detail" id="benchmark-detail">
+        <summary>GMAT benchmark</summary>
+        <div class="analysis-body">
+          <p class="hint">Two matched LEO cases using published GMAT R2022a results. Both start at 2024-03-15 12:00 UTC in EarthMJ2000Eq with r = [−3,496.5, 6,056.115649, 0] km and v = [0.91041645, 0.52562918, 7.48009191] km/s. Compare after 8,742.775 s.</p>
+          <div id="benchmark-results" aria-live="polite"></div>
+          <div class="actions">
+            <a href="https://github.com/Stanford-NavLab/LuPNT/tree/main/cpp/test/gmat" target="_blank" rel="noopener noreferrer">Published benchmark data ↗</a>
+            <a href="sfd-gmat-benchmark.script" download>Download point-mass GMAT script</a>
+            <a href="https://sourceforge.net/projects/gmat/files/GMAT/GMAT-R2026a/" target="_blank" rel="noopener noreferrer">GMAT R2026a ↗</a>
+          </div>
+          <label class="compact">Compare another GMAT report<input id="benchmark-file" type="file" accept=".txt,.csv,.report"></label>
+          <p class="hint">Use the initial and final Cartesian rows produced by the benchmark script.</p>
+          <p id="benchmark-error" class="error" role="alert" hidden></p>
+          <div id="benchmark-import-results" aria-live="polite"></div>
+        </div>
+      </details>
+    </section>
+    <footer>Orbital elements are osculating. Reference trajectories use published nominal shapes and inclinations. Perturbation estimates use a simplified Earth, atmosphere, and ephemeris.</footer>
+  </main>
+  <article id="mission-report" aria-label="Printable mission report"></article>
+</body>
+</html>

@@ -1,0 +1,36 @@
+% Replay the LuPNT published GMAT R2022a LEO point-mass case.
+Create Spacecraft Probe;
+Probe.DateFormat = UTCGregorian;
+Probe.Epoch = '15 Mar 2024 12:00:00.000';
+Probe.CoordinateSystem = EarthMJ2000Eq;
+Probe.DisplayStateType = Cartesian;
+Probe.X = -3496.499999999999;
+Probe.Y = 6056.11564866458;
+Probe.Z = 0;
+Probe.VX = 0.91041644687976;
+Probe.VY = 0.5256291806806918;
+Probe.VZ = 7.480091914834034;
+
+Create ForceModel EarthOnly;
+EarthOnly.CentralBody = Earth;
+EarthOnly.PointMasses = {Earth};
+EarthOnly.Drag = None;
+EarthOnly.SRP = Off;
+EarthOnly.RelativisticCorrection = Off;
+
+Create Propagator PointMassProp;
+PointMassProp.FM = EarthOnly;
+PointMassProp.Type = RungeKutta89;
+PointMassProp.InitialStepSize = 30;
+PointMassProp.Accuracy = 1e-12;
+PointMassProp.MinStep = 0.001;
+PointMassProp.MaxStep = 120;
+
+Create ReportFile Benchmark;
+Benchmark.Filename = 'sfd-gmat-benchmark.txt';
+Benchmark.Precision = 16;
+
+BeginMissionSequence;
+Report Benchmark Probe.ElapsedSecs Probe.EarthMJ2000Eq.X Probe.EarthMJ2000Eq.Y Probe.EarthMJ2000Eq.Z Probe.EarthMJ2000Eq.VX Probe.EarthMJ2000Eq.VY Probe.EarthMJ2000Eq.VZ;
+Propagate PointMassProp(Probe) {Probe.ElapsedSecs = 8742.775025543351};
+Report Benchmark Probe.ElapsedSecs Probe.EarthMJ2000Eq.X Probe.EarthMJ2000Eq.Y Probe.EarthMJ2000Eq.Z Probe.EarthMJ2000Eq.VX Probe.EarthMJ2000Eq.VY Probe.EarthMJ2000Eq.VZ;
