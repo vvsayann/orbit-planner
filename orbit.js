@@ -214,6 +214,36 @@
   const times = [0,1/5,3/10,4/5,8/9,1,1];
   const low = [5179/57600,0,7571/16695,393/640,-92097/339200,187/2100,1/40];
   const pause = () => new Promise(resolve => setTimeout(resolve,0));
+  // Keep animation samples separate from the much sparser chart/CSV history.
+  function playbackBuffer() {
+    const blocks=[], size=8192;
+    let length=0;
+    const block=i=>blocks[Math.floor(i/size)];
+    const offset=i=>7*(i%size);
+    function push(t,y) {
+      const i=length++;
+      if (i%size===0) blocks.push(new Float64Array(7*size));
+      const data=block(i), k=offset(i);
+      data[k]=t; data.set(y,k+1);
+    }
+    function at(t) {
+      let a=0,b=length-1;
+      while (b-a>1) {
+        const mid=(a+b)>>1;
+        if (block(mid)[offset(mid)]<=t) a=mid; else b=mid;
+      }
+      const A=block(a), B=block(b), x=offset(a), y=offset(b);
+      const h=B[y]-A[x], s=h?Math.max(0,Math.min(1,(t-A[x])/h)):0;
+      const r=[],v=[];
+      for (let j=1;j<=3;j++) {
+        const p=A[x+j],q=B[y+j],u=A[x+j+3],w=B[y+j+3];
+        r.push(p+(q-p)*s*s*(3-2*s)+s*(1-s)*h*((1-s)*u-s*w));
+        v.push(h?6*s*(1-s)*(q-p)/h+(1-s)*(1-3*s)*u+s*(3*s-2)*w:u);
+      }
+      return {r,v};
+    }
+    return {push,at};
+  }
   async function propagate(initial, duration, opts, onProgress = () => {}, cancelled = () => false) {
     const o=elements(initial), analytic=!Object.values(opts.flags).some(Boolean) && o.rp>=RE+100;
     const ephem=analytic?null:makeEphemeris(opts.epoch,duration,opts.flags);
@@ -222,6 +252,8 @@
     const trackEnd=Math.min(duration,o.period?2*o.period:DAY);
     const trackStep=trackEnd/480;
     let y=[...initial.r,...initial.v], t=0, dt=60, steps=0, reentry=false;
+    const playback=opts.playback&&!analytic?playbackBuffer():null;
+    playback?.push(t,y);
     function derivative(t,s) {
       const r=s.slice(0,3), v=s.slice(3);
       return [...v,...forces(r,v,ephem(t),opts).total];
@@ -258,10 +290,12 @@
           }
           const f=(lo+hi)/2;
           y=y.map((x,j)=>x+f*(next[j]-x)); t+=h*f;
+          playback?.push(t,y);
           reentry=true;
           break;
         }
         y=next; t+=h;
+        playback?.push(t,y);
       }
       return {t,r:y.slice(0,3),v:y.slice(3)};
     }
@@ -275,16 +309,33 @@
       if (target===interval*j || target===duration || reentry) { rows.push(row); j++; }
     }
     onProgress(1);
-    return {rows,track,steps,reentry};
+    return {rows,track,steps,reentry,at:playback?.at};
   }
 
-  function ground(r, epoch, sec) {
+  function sidereal(epoch,sec) {
     const d=(epoch-J2000)/86400000+sec/DAY;
-    return [signed(Math.atan2(r[1],r[0])-(280.46061837+360.98564736629*d)*RAD)/RAD,
+    return wrap((280.46061837+360.98564736629*d)*RAD);
+  }
+  function ground(r, epoch, sec) {
+    return [signed(Math.atan2(r[1],r[0])-sidereal(epoch,sec))/RAD,
       Math.asin(clamp(r[2]/norm(r)))/RAD];
+  }
+  function groundParameters({r,v},epoch,t) {
+    const gmst=sidereal(epoch,t), [lon,lat]=ground(r,epoch,t);
+    const R=norm(r), ecef=rotZ(r,-gmst), horizontal=Math.hypot(r[0],r[1]);
+    const relative=sub(v,[-W*r[1],W*r[0],0]);
+    const east=horizontal>0?[-r[1]/horizontal,r[0]/horizontal,0]:[0,1,0];
+    const north=cross(unit(r),east);
+    const ve=dot(relative,east)*RE/R, vn=dot(relative,north)*RE/R;
+    const speed=Math.hypot(ve,vn), polar=horizontal/R<1e-10;
+    const heading=polar||speed<1e-6?null:wrap(Math.atan2(ve,vn))/RAD;
+    const sun=solar((epoch-J2000)/86400000+t/DAY);
+    return {gmst:gmst/RAD,lat,lon,polar,ecef,speed,heading,vn,
+      jd:2451545+(epoch-J2000)/86400000+t/DAY,
+      horizon:Math.acos(clamp(RE/R)),sun:ground(sun,epoch,t)};
   }
   const api={MU,RE,J2,W,G0,TAU,RAD,DAY,add,sub,mul,dot,cross,norm,unit,wrap,signed,rotX,rotZ,
     fromApsides,state,elements,conicClock,advance,flight,gibbs,circular,visViva,combined,transfer,
-    fuel,sso,raanRate,apsidalRate,density,makeEphemeris,forces,propagate,ground};
+    fuel,sso,raanRate,apsidalRate,density,makeEphemeris,forces,propagate,sidereal,ground,groundParameters};
   if (typeof module !== "undefined") module.exports=api; else root.Orbit=api;
 })(globalThis);

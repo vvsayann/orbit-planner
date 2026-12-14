@@ -17,14 +17,66 @@ const publishedBenchmark = {
 };
 let benchmarkMetrics = null;
 
-function workedSection(key, title, rows) {
-  workedSections.set(key,{title,rows});
+function workedSection(key, title, rows, given="") {
+  workedSections.set(key,{title,rows,given});
   if ($("worked-detail").open) renderWorked();
 }
 
 function renderWorked() {
-  $("worked-results").innerHTML=Array.from(workedSections.values(),({title,rows})=>
-    "<h3>"+title+"</h3>"+table(rows,["Quantity","Formula","Substitution","Result"])).join("");
+  $("worked-results").innerHTML=Array.from(workedSections.values(),({title,rows,given})=>
+    "<h3>"+title+"</h3>"+(given?'<p class="hint">Given · '+given+"</p>":"")+rows.map(([name,formula,substitution,result,intermediate])=>{
+      const [notation,meaning]=lesson(name,formula);
+      return '<details class="lesson"><summary>'+name+' <strong>'+result+'</strong></summary>'+
+        notation+(intermediate?'<p class="hint">'+intermediate+'</p>':"")+
+        '<p class="calculation">'+substitution+' = '+result+'</p><p>'+meaning+'</p></details>';
+    }).join("")).join("");
+}
+
+function lesson(name,formula) {
+  const concepts=[
+    ["Position magnitude","<msqrt><mrow><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><msup><mi>y</mi><mn>2</mn></msup><mo>+</mo><msup><mi>z</mi><mn>2</mn></msup></mrow></msqrt>","Radius measures distance from Earth’s center. Subtract Earth’s radius for altitude."],
+    ["Specific orbital energy","<mfrac><msup><mi>v</mi><mn>2</mn></msup><mn>2</mn></mfrac><mo>−</mo><mfrac><mi>μ</mi><mi>r</mi></mfrac>","Negative energy gives a bound ellipse. Zero is the parabolic limit and positive energy permits escape."],
+    ["Orbital period","<mn>2</mn><mi>π</mi><msqrt><mfrac><msup><mi>a</mi><mn>3</mn></msup><mi>μ</mi></mfrac></msqrt>","A larger semi-major axis increases the orbital period even when eccentricity stays fixed."],
+    ["Semi-latus","<mfrac><msup><mi>h</mi><mn>2</mn></msup><mi>μ</mi></mfrac>","This is the orbital radius at a true anomaly of 90°."],
+    ["Perigee altitude","<mfrac><mi>p</mi><mrow><mn>1</mn><mo>+</mo><mi>e</mi></mrow></mfrac><mo>−</mo><msub><mi>R</mi><mi>E</mi></msub>","Perigee is the lowest altitude reached on an ideal ellipse."],
+    ["Specific angular",null,"The cross product is perpendicular to the orbital plane and sets the direction of motion."],
+    ["Semi-major axis",null,"For a bound orbit the semi-major axis determines the orbital period."],
+    ["Mean motion",null,"Mean motion is the average rate at which mean anomaly increases."],
+    ["Inclination",null,"The direction of angular momentum determines orbital tilt. Above 90° the motion is retrograde."],
+    ["RAAN",null,"The ascending node marks the south-to-north crossing of the equator."],
+    ["Apogee",null,"At apogee the satellite reaches its maximum radius and minimum speed."],
+    ["Flight path",null,"A positive flight path angle means the spacecraft is moving outward."],
+    ["Radial speed",null,"The radial component changes distance from Earth’s center."],
+    ["Transverse speed",null,"The transverse component carries the spacecraft around the orbital plane."],
+    ["Local escape",null,"At this speed the ideal two-body specific energy is zero."],
+    ["Vis-viva",null,"Speed depends on the current radius and the specific energy of the orbit."],
+    ["Advanced Kepler",null,"The elapsed time changes the mean anomaly or the parabolic time parameter."],
+    ["Solved anomaly",null,"Solving this equation gives the anomaly that corresponds to the requested elapsed time."],
+    ["Arrival altitude",null,"This is the altitude along the two-body conic at the requested time."],
+    ["Mass ratio",null,"This ratio indicates how much of the initial mass is needed to produce the requested speed change."],
+    ["Final mass",null,"This ideal final mass must be at least the dry mass for the burn to be feasible."],
+    ["Effective thrust",null,"Momentum carried away by the exhaust produces thrust."],
+    ["Initial acceleration",null,"At constant thrust, acceleration rises as mass is expended."],
+    ["Initial thrust",null,"The ratio compares thrust with weight in standard Earth gravity."],
+    ["Propellant fraction",null,"This is the percentage of initial mass consumed by the requested burn."],
+    ["Eccentricity vector",null,"Its direction identifies perigee and its magnitude describes the conic shape."],
+    ["Gibbs",null,"The three coplanar positions determine the velocity at the middle observation."],
+    ["Time between",null,"Mean anomaly advances uniformly on an ellipse. Each extra revolution adds one full period."],
+    ["Start →",null,"These anomaly terms convert orbital position to elapsed time."],
+    ["Effective exhaust",null,"Higher exhaust velocity delivers more impulse per kilogram of propellant."],
+    ["Ideal available",null,"The logarithm relates the spacecraft mass ratio to its ideal velocity budget."],
+    ["Ideal burn",null,"A higher mass flow shortens the burn for the same propellant requirement."],
+    ["Earth point",null,"Gravity points toward Earth’s center and decreases with the square of distance."],
+    ["Secular J₂ apsidal",null,"Earth’s oblateness rotates the line of apsides within the orbital plane."],
+    ["Secular",null,"Earth’s oblateness rotates the orbital plane. The node drift reverses sign across polar inclination."],
+    ["Total acceleration",null,"Each selected force contributes a vector. Their sum determines the initial rate of change of velocity."],
+    ["Total Δv",null,"The velocity budget adds the magnitudes of all impulses."],
+    ["Burn",null,name.includes("propellant")?"Each burn starts with the mass left after previous burns.":"The burn changes velocity magnitude, direction or both."],
+    ["Propellant",null,"Propellant demand rises nonlinearly as the required velocity change increases."]
+  ];
+  const entry=concepts.find(([key])=>name.startsWith(key));
+  const expression=entry?.[1]??"<mtext>"+formula+"</mtext>";
+  return ['<math display="block">'+expression+'</math>',entry?.[2]??"The result uses the applied state at the displayed epoch."];
 }
 
 function workedOrbit() {
@@ -34,14 +86,25 @@ function workedOrbit() {
     ["Specific angular momentum","r × v",vec(initial.r)+" km × "+vec(initial.v)+" km/s",vec(o.h)+" km²/s"],
     ["Eccentricity vector","(v × h)/μ − r/|r|",
       "("+vec(initial.v)+" × "+vec(o.h)+") / "+fmt(MU,4)+" − "+vec(initial.r)+" / "+fmt(r,5),vec(o.ev,8)],
-    ["Specific orbital energy","v²/2 − μ/r","("+fmt(v,7)+")² / 2 − "+fmt(MU,4)+" / "+fmt(r,7)+" km²/s²",fmt(o.energy,8)+" km²/s²"],
+    ["Specific orbital energy","v²/2 − μ/r","("+fmt(v,7)+")² / 2 − "+fmt(MU,4)+" / "+fmt(r,7)+" km²/s²",fmt(o.energy,8)+" km²/s²",
+      "Kinetic term "+fmt(v*v/2,7)+" km²/s² · Potential term −"+fmt(MU/r,7)+" km²/s²"],
+    ["Radial speed","r · v / |r|",fmt(K.dot(initial.r,initial.v),6)+" / "+fmt(r,6),fmt(o.radial,7)+" km/s"],
+    ["Transverse speed","|h| / |r|",fmt(norm(o.h),6)+" / "+fmt(r,6),fmt(o.transverse,7)+" km/s"],
+    ["Flight path angle","atan2(vᵣ, vₜ)","atan2("+fmt(o.radial,7)+", "+fmt(o.transverse,7)+")",deg(o.gamma,6)],
+    ["Inclination","atan2(|n|, h_z)","atan2("+fmt(norm(o.n),5)+", "+fmt(o.h[2],5)+")",deg(o.i,6)],
+    ...(o.hasNode?[["RAAN","atan2(nᵧ, nₓ) mod 2π","atan2("+fmt(o.n[1],5)+", "+fmt(o.n[0],5)+") mod 2π",deg(o.O,6)]]:[]),
+    ["Local escape speed","√(2μ/r)","√(2 × "+fmt(MU,4)+" / "+fmt(r,6)+")",fmt(K.circular(r)*Math.SQRT2,7)+" km/s"],
+    ...(Number.isFinite(o.a)?[["Semi-major axis","−μ/(2ε)","−"+fmt(MU,4)+" / (2 × "+fmt(o.energy,8)+")",fmt(o.a,6)+" km"],
+      ["Vis-viva speed","√[μ(2/r − 1/a)]","√["+fmt(MU,4)+" × (2/"+fmt(r,6)+" − 1/"+fmt(o.a,6)+")]",fmt(v,7)+" km/s"]]:[]),
+    ...(o.period?[["Mean motion","√(μ/a³)","√("+fmt(MU,4)+" / "+fmt(o.a,6)+"³)",fmt(o.rate,10)+" rad/s"],
+      ["Apogee altitude","a(1 + e) − Rₑ",fmt(o.a,6)+" × (1 + "+fmt(o.e,8)+") − "+fmt(RE,3),fmt(o.ra-RE,6)+" km"]]:[]),
     ["Semi-latus rectum","|h|²/μ",fmt(norm(o.h),5)+"² / "+fmt(MU,4)+" km",fmt(o.p,6)+" km"],
     ["Perigee altitude","p/(1 + e) − Rₑ",fmt(o.p,6)+" / (1 + "+fmt(o.e,8)+") − "+fmt(RE,3)+" km",fmt(o.rp-RE,6)+" km"],
     ...(o.period?[["Orbital period","2π√(a³/μ)","2π√("+fmt(o.a,6)+"³ / "+fmt(MU,4)+") s",fmt(o.period,6)+" s"]]:[]),
     ...(determination?[["Gibbs middle velocity","√(μ/(|N| |D|)) · [(D × r₂)/|r₂| + S]",
       "√("+fmt(MU,4)+" / ("+fmt(norm(determination.N),3)+" × "+fmt(norm(determination.D),3)+")) · ("+
       vec(mul(cross(determination.D,initial.r),1/r))+" + "+vec(determination.S)+")",vec(initial.v,8)+" km/s"]]:[])
-  ]);
+  ],"r = "+vec(initial.r)+" km · v = "+vec(initial.v)+" km/s · μ = "+fmt(MU,4)+" km³/s²");
 }
 
 function updateComparison() {
@@ -75,14 +138,15 @@ function baselineAtSamples(conic,rows) {
 function drawComparison() {
   if (!history || !$("comparison-detail").open) return;
   const key=$("comparison-element").value;
-  drawHistory($("comparison-canvas"),history.series,key,historyNames,history.baseline);
+  const names={...historyNames,separation:"Separation (km)"};
+  drawHistory($("comparison-canvas"),history.series,key,names,history.baseline);
   const configured=historyPlotValues(history.series,key), base=historyPlotValues(history.baseline,key);
   const difference=(a,b)=>a===null||b===null?null:a-b;
   const max=configured.reduce((peak,value,j)=>{
     const d=difference(value,base[j]);
     return d===null?peak:Math.max(peak??0,Math.abs(d));
   },null);
-  $("comparison-summary").innerHTML=table([[historyNames[key]+(key==="O"?" · unwrapped":""),
+  $("comparison-summary").innerHTML=table([[names[key]+(["O","w"].includes(key)?" · unwrapped":""),
     fmt(configured.at(-1),8),fmt(base.at(-1),8),fmt(difference(configured.at(-1),base.at(-1)),8),fmt(max,8)]],
     ["At "+duration(history.series.at(-1).t),"Configured","Two-body","Difference","Peak |difference| at common samples"]);
 }
@@ -130,6 +194,7 @@ function renderBenchmarkImport(text) {
 function printMissionReport() {
   const charts=[["Current orbit view",$("orbit-canvas").toDataURL()]];
   const o=orbit, choice=$("comparison-element").value;
+  const plotNames={...historyNames,separation:"Separation (km)"};
   const matches=document.querySelector("#reference .match h3");
   const rows=[
     ["Initial position (km)",vec(initial.r,5)],["Initial velocity (km/s)",vec(initial.v,7)],
@@ -152,7 +217,7 @@ function printMissionReport() {
     const enabled=Object.keys(modelNames).filter(key=>flags[key]).map(key=>modelNames[key]);
     const end=history.series.at(-1);
     resultRows.push(["Propagation duration",duration(end.t)+(history.reentry?" · 100 km threshold":"")],
-      ["Final "+historyNames[choice]+" · configured / two-body",fmt(end[choice],6)+" / "+fmt(history.baseline.at(-1)[choice],6)]);
+      ["Final "+plotNames[choice]+" · configured / two-body",fmt(end[choice],6)+" / "+fmt(history.baseline.at(-1)[choice],6)]);
     model=" Forces beyond point-mass Earth: "+(enabled.join(", ")||"none")+".";
     if (flags.drag||flags.srp) {
       model+=" Mass "+fmt(mass)+" kg, area "+fmt(area)+" m²"+
@@ -161,7 +226,7 @@ function printMissionReport() {
     const canvas=document.createElement("canvas");
     canvas.className="print-chart-source";
     document.body.append(canvas);
-    drawHistory(canvas,history.series,choice,historyNames,history.baseline);
+    drawHistory(canvas,history.series,choice,plotNames,history.baseline);
     charts.push(["Propagation comparison · solid configured, dashed two-body",canvas.toDataURL()]);
     canvas.remove();
   }

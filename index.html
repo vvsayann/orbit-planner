@@ -5,21 +5,51 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SFD Orbit Lab</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="mission.css">
   <script defer src="orbit.js"></script>
+  <script defer src="star-data.js"></script>
+  <script defer src="sky.js"></script>
   <script defer src="land.js"></script>
+  <script defer src="earth-texture.js"></script>
+  <script defer src="globe.js"></script>
   <script defer src="visual.js"></script>
   <script defer src="analysis-tools.js"></script>
+  <script defer src="satellite.min.js"></script>
+  <script defer src="satellite-data.js"></script>
+  <script defer src="overlays.js"></script>
+  <script defer src="ground-track.js"></script>
+  <script defer src="maneuvers.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="mission.js"></script>
+  <script defer src="decay.js"></script>
+  <script defer src="forecast.js"></script>
 </head>
 <body>
   <header class="site-header">
-    <div class="brand"><span class="brand-icon" aria-hidden="true">◉</span> SFD Orbit Lab</div>
-    <div class="frame"><span></span> EARTH-CENTERED INERTIAL</div>
+    <div class="brand"><span class="brand-icon" aria-hidden="true"></span> SFD Orbit Lab</div>
+    <button class="assistant-link" type="button" data-route="assistant">✦ Mission assistant</button>
   </header>
+  <nav id="mission-nav" aria-label="Mission workspace">
+    <button data-route="dashboard" aria-current="location">Dashboard</button>
+    <button data-route="design">Orbit design</button>
+    <button data-route="determination">Orbit determination</button>
+    <button data-route="tof">Time of flight</button>
+    <button data-route="maneuvers">Maneuvers</button>
+    <button data-route="rocket">Rocket performance</button>
+    <button data-route="propagation">Perturbations</button>
+    <button data-route="explorer">Satellite explorer</button>
+    <button data-route="benchmark-detail">Validation</button>
+    <button data-route="worked-detail">Learning</button>
+    <button data-route="reports">Reports</button>
+  </nav>
   <main>
     <div class="intro">
-      <div><p class="kicker">SPACE FLIGHT DYNAMICS</p><h1>Orbit workbench</h1></div>
-      <p>Design an Earth orbit, inspect the equations, and explore how the trajectory changes over time.</p>
+      <h1>Orbit simulator</h1>
+      <nav class="launchers" aria-label="Simulation controls">
+        <button type="button" data-plan="hohmann">Orbit transfer <span>↗</span></button>
+        <button type="button" data-plan="rtn">Impulse <span>↗</span></button>
+        <button type="button" id="open-propagation">Propagate <span>↗</span></button>
+      </nav>
     </div>
     <div class="workspace">
       <aside class="panel setup" aria-labelledby="setup-heading">
@@ -35,6 +65,9 @@
             <div class="fields">
               <label>Perigee <span>km</span><input id="hp" type="number" min="120" max="2000000" step="any" value="400"></label>
               <label>Apogee <span>km</span><input id="ha" type="number" min="120" max="2000000" step="any" value="400"></label>
+              <label>Eccentricity e<input id="eccentricity" type="number" min="0" max="0.999999999999" step="any" value="0" required aria-describedby="shape-hint"></label>
+              <label>Semi-major a <span>km</span><input id="semi-major" type="number" min="6498.137" step="any" value="6778.137" required></label>
+              <p class="hint" id="shape-hint">Editing e holds perigee fixed. Editing a holds e fixed.</p>
               <label>Inclination <span>°</span><input id="inclination" type="number" min="0" max="180" step="any" value="51.6"></label>
               <label>RAAN Ω <span>°</span><input id="node" type="number" step="any" value="20"></label>
               <label>Arg. of perigee ω <span>°</span><input id="peri" type="number" step="any" value="0"></label>
@@ -55,12 +88,16 @@
           <button class="primary" type="submit">Update orbit <span aria-hidden="true">→</span></button>
           <p class="error" id="design-error" role="alert" hidden></p>
         </form>
-        <details class="mission-text">
-          <summary>Enter a mission description</summary>
+        <details class="mission-text" id="assistant">
+          <summary>Mission assistant</summary>
           <form id="mission-form">
+            <label>Interpret with<select id="engine"><option value="offline">Offline intent model</option><option value="ollama">Local Ollama</option></select></label>
+            <label id="ollama-label" hidden>Ollama model<input id="ollama-model" value="llama3.2:3b"></label>
             <label>Mission description<textarea id="mission" rows="3" placeholder="300 km, 28.5° to a 700 km sun-synchronous orbit for 1 year"></textarea></label>
-            <button type="submit">Fill inputs</button>
+            <button type="button" id="mission-example">Example</button>
+            <button type="submit" id="fill-mission">Fill inputs</button>
             <p id="mission-status" class="hint" aria-live="polite"></p>
+            <button type="button" class="primary" id="run-mission" hidden>Run reviewed mission</button>
           </form>
         </details>
         <p class="setup-note">Distances use Earth's equatorial radius of 6,378.137 km. Epochs are in UTC.</p>
@@ -68,26 +105,106 @@
       <div class="main-column">
         <section class="panel viewer" aria-labelledby="view-heading">
           <div class="section-heading viewer-heading">
-            <div><p class="kicker">TRAJECTORY VIEW</p><h2 id="view-heading">Earth orbit</h2></div>
+            <div><p class="kicker" id="view-kind">TWO-BODY</p><h2 id="view-heading">Earth orbit</h2></div>
             <div class="switch" id="view-modes" aria-label="Trajectory view">
               <button type="button" data-view="3d" aria-pressed="true">3D</button><button type="button" data-view="2d" aria-pressed="false">2D</button>
               <button type="button" data-view="ground" aria-pressed="false">Ground track</button>
             </div>
           </div>
+          <div class="view-options">
+            <details id="layers"><summary>Layers</summary><div id="layer-list"></div></details>
+            <label class="check"><input type="checkbox" id="follow"> Follow satellite</label>
+            <select hidden id="follow-frame" aria-label="Follow camera orientation">
+              <option value="fixed">Fixed ECI</option><option value="chase">Chase</option>
+            </select>
+            <details id="sky-settings">
+              <summary>✦ Stars</summary>
+              <div id="sky-panel">
+                <label>Background
+                  <select id="sky-mode">
+                    <option value="catalog">Star catalog · camera view</option>
+                    <option value="local">My local sky</option>
+                    <option value="below">Sky below satellite</option>
+                    <option value="off">Off</option>
+                  </select>
+                </label>
+                <div id="sky-location" hidden>
+                  <div class="fields">
+                    <label>Latitude °N<input id="sky-lat" type="number" min="-90" max="90" step="any" required placeholder="−90 to 90"></label>
+                    <label>Longitude °E<input id="sky-lon" type="number" min="-180" max="180" step="any" required placeholder="−180 to 180"></label>
+                  </div>
+                  <button type="button" id="sky-locate">Use my location</button>
+                  <label>Sky time<select id="sky-clock"><option value="live">Live · device clock</option><option value="sim">Simulation UTC</option></select></label>
+                  <p class="hint" id="sky-permission" role="status">Use negative values for south and west. Coordinates stay in this tab.</p>
+                </div>
+                <label class="check"><input id="sky-names" type="checkbox"> Label bright stars</label>
+                <p class="hint" id="sky-description"></p>
+                <button type="button" id="sky-expand" hidden>Open sky chart</button>
+              </div>
+            </details>
+            <div id="map-controls" hidden>
+              <label class="check"><input type="checkbox" id="map-night" checked> Day / night</label>
+              <label class="check"><input type="checkbox" id="map-coverage" checked> Footprint</label>
+              <label class="check"><input type="checkbox" id="map-nodes" checked> Nodes</label>
+              <label class="check"><input type="checkbox" id="map-grid" checked> Grid</label>
+              <select id="map-orbits" aria-label="Revolutions shown on the map">
+                <option value="1">1 orbit</option><option value="2">2 orbits</option>
+                <option value="3">3 orbits</option><option value="5">5 orbits</option>
+              </select>
+            </div>
+            <label class="check" id="compare-label" hidden><input type="checkbox" checked id="dual"> Two-body comparison</label>
+          </div>
           <div class="scene">
             <canvas id="orbit-canvas" aria-label="Orbital trajectory visualization" role="img"></canvas>
             <div class="legend" id="legend"></div>
+            <div class="camera-tools" id="camera-tools">
+              <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+              <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+              <button id="home-camera" type="button" aria-label="Reset camera" title="Reset camera">⟲</button>
+            </div>
             <div class="scene-note" id="scene-note">Drag to rotate · Scroll to zoom</div>
           </div>
+          <div id="frame-info" hidden></div>
+          <dialog id="sky-chart" aria-label="Local sky chart">
+            <div class="section-heading"><h2>Sky above the horizon</h2><button id="sky-close" type="button">Close</button></div>
+            <p id="sky-date"></p>
+            <canvas id="sky-canvas" role="img" aria-label="Star positions by altitude and azimuth"></canvas>
+            <p class="hint">Look up with north at the top and east on the left. The center is directly overhead. The outer ring is the horizon. Daylight, clouds and light pollution can hide stars.</p>
+          </dialog>
+          <section id="ground-data" hidden aria-label="Live ground track parameters">
+            <div class="ground-stats">
+              <div><small>Latitude</small><output id="gt-lat"></output></div>
+              <div><small>Longitude</small><output id="gt-lon"></output></div>
+              <div><small>Ground speed</small><output id="gt-speed"></output></div>
+              <div><small>Heading</small><output id="gt-heading"></output></div>
+              <div><small>GMST</small><output id="gt-gmst"></output></div>
+            </div>
+          </section>
+          <div class="telemetry">
+            <div><small>Altitude</small><output id="live-alt"></output></div>
+            <div><small>Speed</small><output id="live-speed"></output></div>
+            <div><small>Flight phase</small><output id="live-phase"></output></div>
+          </div>
+          <output id="separation" hidden></output>
+          <div class="events" id="events" hidden></div>
+          <output id="burn-readout" hidden></output>
           <div class="playback">
+            <button id="rewind" type="button" aria-label="Restart trajectory" title="Restart">↺</button>
             <button id="play" type="button" aria-label="Play trajectory">▶</button>
             <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Elapsed time along trajectory">
             <output id="elapsed"></output>
+            <select id="speed" aria-label="Playback speed" title="Relative playback speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="5">5×</option></select>
           </div>
+          <details id="ground-details" hidden>
+            <summary>Ground track parameters &amp; equations</summary>
+            <div id="gt-table"></div>
+            <p class="hint">The map uses a spherical Earth. Heading runs clockwise from true north. The footprint is the geometric horizon at 0° elevation. AN and DN mark northbound and southbound equator crossings.</p>
+          </details>
         </section>
         <section class="metric-grid" id="metrics" aria-label="Initial orbit metrics"></section>
       </div>
-      <aside class="panel reference" aria-labelledby="ref-heading">
+      <aside class="panel reference" aria-label="Satellite match and orbit forecast">
+        <div id="match-panel">
         <p class="kicker">REFERENCE ORBIT</p>
         <h2 id="ref-heading">Satellite match</h2>
         <div id="reference"></div>
@@ -96,6 +213,61 @@
           <summary>Compare top three matches</summary>
           <div id="reference-ranking-body"></div>
         </details>
+        </div>
+        <button id="forecast-toggle" type="button" aria-controls="forecast" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>
+          </svg>
+          <span>Orbit forecast</span><span aria-hidden="true">→</span>
+        </button>
+        <section id="forecast" hidden aria-labelledby="forecast-title">
+          <h2 id="forecast-title">Future position</h2>
+          <form id="future-form">
+            <label for="future-offset" id="future-label">Time after epoch</label>
+            <div class="forecast-input">
+              <input id="future-offset" type="number" min="0" value="30" step="any" required>
+              <select id="future-unit" aria-label="Time unit">
+                <option value="60">Minutes</option><option value="3600">Hours</option><option value="86400">Days</option>
+              </select>
+            </div>
+            <button class="secondary" type="submit">Show position</button>
+          </form>
+          <p id="future-status" role="status"></p>
+          <div id="future-output" hidden>
+            <div id="future-utc"></div>
+            <div id="future-coords"></div>
+            <p id="future-speed"></p>
+            <div class="forecast-links">
+              <button type="button" id="future-map">Ground track ↗</button>
+              <details><summary>Vectors</summary><p id="future-vectors"></p></details>
+            </div>
+          </div>
+          <div class="decay-heading">
+            <h2>Orbit maintenance</h2>
+            <label for="decay-loss">Semi-major axis loss <span>km</span></label>
+            <input id="decay-loss" type="number" min="0.001" step="any" required value="5">
+          </div>
+          <p id="decay-status" role="status"></p>
+          <div id="decay-output" hidden>
+            <div class="forecast-event">
+              <span>First impulsive reboost</span><strong id="forecast-burn"></strong>
+              <small id="forecast-burn-detail"></small>
+            </div>
+            <div class="forecast-event">
+              <span>Lifetime without burns</span><strong id="forecast-life"></strong>
+              <small id="forecast-life-detail"></small>
+            </div>
+          </div>
+          <p id="decay-inputs"></p>
+          <details id="forecast-info">
+            <summary>How estimates work</summary>
+            <p>Drag removes orbital energy. The reboost trigger uses the drop in semi-major axis a, so normal altitude changes around an ellipse do not count.</p>
+            <p>Lifetime ends at the modeled 100 km threshold without reboosts. It measures orbital decay, not battery, fuel or hardware life.</p>
+            <p>The estimate averages drag over each orbit with a fixed atmosphere and orientation. Solar activity, attitude and other forces can shift the dates. High orbits may require other kinds of station-keeping.</p>
+            <a href="https://reentry.esoc.esa.int/home/link" target="_blank" rel="noopener">ESA on reentry uncertainty ↗</a>
+          </details>
+          <button type="button" id="forecast-settings">Edit drag inputs ↗</button>
+        </section>
       </aside>
     </div>
     <section class="panel calculations" aria-labelledby="calc-heading">
@@ -127,6 +299,7 @@
           <label class="compact">Maneuver<select id="burn-mode">
             <option value="hohmann">Hohmann + plane change</option><option value="bi">Bi-elliptic transfer</option>
             <option value="plane">Plane change at a node</option><option value="rtn">Impulse on current orbit (RTN)</option>
+            <option value="phase">Phasing and rendezvous</option><option value="escape">Escape trajectory</option>
           </select></label>
           <div id="transfer-fields" class="fields three">
             <label>Initial circular altitude <span>km</span><input id="from-alt" type="number" min="120" step="any" value="400"></label>
@@ -140,8 +313,15 @@
             <label>Transverse Δv <span>m/s</span><input id="dv-t" type="number" step="any" value="100"></label>
             <label>Normal Δv <span>m/s</span><input id="dv-n" type="number" step="any" value="0"></label>
           </div>
+          <div class="fields" id="phase-fields" hidden>
+            <label>Target lead <span>°</span><input type="number" id="lead" min="-179.999" max="180" value="-15" step="any"></label>
+            <label>Phasing revolutions<input type="number" id="turns" min="1" max="20" value="2"></label>
+          </div>
+          <label id="escape-field" class="compact" hidden>Hyperbolic excess speed <span>km/s</span><input type="number" id="excess" min="0" step="any" value="1"></label>
           <p class="hint" id="burn-note"></p>
-          <button class="secondary" type="submit">Calculate burns</button><button id="clear-burn" type="button" class="text">Clear overlay</button>
+          <button class="secondary" type="submit">Calculate burns</button>
+          <button class="secondary" id="simulate" type="submit">▶ Simulate maneuver</button>
+          <button id="clear-burn" type="button" class="text">Clear overlay</button>
         </form>
         <div id="burn-results" aria-live="polite"></div>
       </section>
@@ -210,6 +390,7 @@
           <div id="comparison-body" hidden>
             <label class="compact">Compare<select id="comparison-element">
               <option value="O">RAAN</option><option value="a">Semi-major axis</option>
+              <option value="w">Argument of perigee</option><option value="separation">Separation</option>
               <option value="e">Eccentricity</option><option value="i">Inclination</option>
               <option value="alt">Altitude</option><option value="hp">Perigee altitude</option>
               <option value="ha">Apogee altitude</option><option value="energy">Specific energy</option>
@@ -237,7 +418,22 @@
         </div>
       </details>
     </section>
-    <footer>Orbital elements are osculating. Reference trajectories use published nominal shapes and inclinations. Perturbation estimates use a simplified Earth, atmosphere, and ephemeris.</footer>
+    <section class="panel station" id="explorer">
+      <div class="section-heading"><h2>Satellite explorer</h2><a href="https://celestrak.org/NORAD/documentation/gp-data-formats.php" target="_blank" rel="noopener">CelesTrak ↗</a></div>
+      <div class="fields three">
+        <label>Satellite<select id="catalog"></select></label>
+        <label>NORAD ID<input type="number" id="catalog-id" min="1" max="999999999" step="1"></label>
+        <label>Tracking time<select id="catalog-time"><option value="epoch">Element epoch</option><option value="now">Current UTC</option></select></label>
+      </div>
+      <div class="actions"><button id="fetch-sat">Refresh from CelesTrak</button><button class="secondary" id="track-sat">Track with SGP4</button></div>
+      <p class="hint" id="catalog-status" role="status"></p>
+      <div id="sat-data"></div>
+    </section>
+    <section class="panel station" id="reports">
+      <h2>Reports</h2>
+      <div class="actions"><button class="secondary" id="report-pdf">Print / save PDF</button><button id="export-state">Orbit data · CSV</button><button id="export-history" disabled>Propagation · CSV</button><button id="export-plot">Trajectory · PNG</button><button id="export-chart" disabled>Comparison · PNG</button></div>
+    </section>
+    <footer>Osculating Earth orbits · Approximate atmosphere and ephemerides · Globe imagery from NASA · Land polygons from Natural Earth</footer>
   </main>
   <article id="mission-report" aria-label="Printable mission report"></article>
 </body>
